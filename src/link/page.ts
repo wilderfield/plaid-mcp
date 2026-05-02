@@ -18,6 +18,9 @@ export interface LinkPageProps {
   institutionHint: string | null;
 }
 
+// OAuthReturnPage reads session context from localStorage (set by the start page).
+// No server-side props needed — the return page is a fixed static handler.
+
 function escape(s: string): string {
   return s
     .replaceAll("&", "&amp;")
@@ -134,6 +137,13 @@ export function renderLinkPage(props: LinkPageProps): string {
     return;
   }
 
+  // Save session context so the OAuth return page can pick it up
+  try {
+    localStorage.setItem('plaid_session_id', sessionId);
+    localStorage.setItem('plaid_sig', signature);
+    localStorage.setItem('plaid_link_token', linkToken);
+  } catch (e) { /* storage blocked — OAuth flow will fall back gracefully */ }
+
   var handler = Plaid.create({
     token: linkToken,
     onSuccess: function (public_token, metadata) {
@@ -178,6 +188,147 @@ export function renderLinkPage(props: LinkPageProps): string {
   btn.disabled = false;
   btn.textContent = 'Open Plaid Link';
   btn.addEventListener('click', function () { handler.open(); });
+})();
+</script>
+</body>
+</html>
+`;
+}
+
+/**
+ * Page served at /link/oauth-return after the user completes OAuth at their
+ * bank and is redirected back. Plaid appends oauth_state_id to the URL;
+ * we re-initialize Link with receivedRedirectUri so it can complete the flow.
+ */
+export function renderOAuthReturnPage(): string {
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="referrer" content="no-referrer" />
+<title>Completing bank link&hellip;</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    background: #f6f7f9;
+    color: #1d2129;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+  }
+  .card {
+    background: #fff;
+    border: 1px solid #e3e6ea;
+    border-radius: 12px;
+    padding: 32px;
+    max-width: 440px;
+    width: 100%;
+    box-shadow: 0 6px 24px rgba(0,0,0,0.06);
+    text-align: center;
+  }
+  h1 { font-size: 1.4rem; margin: 0 0 12px; }
+  p  { color: #505760; line-height: 1.4; margin: 0 0 16px; }
+  #status { margin-top: 16px; font-size: 0.95rem; min-height: 1.4em; }
+  .ok    { color: #117a3d; }
+  .err   { color: #b00020; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #0d1117; color: #e6edf3; }
+    .card { background: #161b22; border-color: #30363d; box-shadow: none; }
+    p { color: #adbac7; }
+  }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Completing bank link&hellip;</h1>
+  <p>Finishing up — this should only take a moment.</p>
+  <div id="status"></div>
+</div>
+<script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>
+<script>
+(function () {
+  var statusEl = document.getElementById('status');
+
+  function setStatus(text, cls) {
+    statusEl.textContent = text;
+    statusEl.className = cls || '';
+  }
+
+  function postCallback(payload) {
+    return fetch('/link/callback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      credentials: 'omit',
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: r.ok }; }).then(function (body) {
+        return { status: r.status, body: body };
+      });
+    });
+  }
+
+  var linkToken, sessionId, signature;
+  try {
+    linkToken  = localStorage.getItem('plaid_link_token');
+    sessionId  = localStorage.getItem('plaid_session_id');
+    signature  = localStorage.getItem('plaid_sig');
+  } catch (e) { /* storage blocked */ }
+
+  if (!linkToken || !sessionId || !signature) {
+    setStatus('Session context missing. Please re-open the original link URL and try again.', 'err');
+    return;
+  }
+
+  if (typeof Plaid === 'undefined') {
+    setStatus('Failed to load Plaid Link script. Refresh and try again.', 'err');
+    return;
+  }
+
+  var handler = Plaid.create({
+    token: linkToken,
+    receivedRedirectUri: window.location.href,
+    onSuccess: function (public_token, metadata) {
+      setStatus('Saving link\u2026');
+      postCallback({
+        s: sessionId,
+        sig: signature,
+        public_token: public_token,
+        institution: metadata && metadata.institution
+          ? { id: metadata.institution.institution_id, name: metadata.institution.name }
+          : null,
+      }).then(function (res) {
+        if (res.status === 200) {
+          setStatus('Linked successfully. You can close this tab.', 'ok');
+        } else {
+          var msg = (res.body && res.body.error) || ('HTTP ' + res.status);
+          setStatus('Link save failed: ' + msg, 'err');
+        }
+      }).catch(function (e) {
+        setStatus('Link save failed: ' + (e && e.message || 'network error'), 'err');
+      });
+    },
+    onExit: function (err, metadata) {
+      if (err) {
+        setStatus('Link cancelled: ' + (err.error_message || err.error_code || 'unknown error'), 'err');
+        postCallback({
+          s: sessionId,
+          sig: signature,
+          exit_error: err.error_code || 'unknown',
+          exit_message: err.error_message || null,
+        });
+      } else {
+        setStatus('Link cancelled.', '');
+      }
+    },
+    onEvent: function () { /* no-op */ },
+  });
+
+  handler.open();
 })();
 </script>
 </body>

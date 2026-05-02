@@ -6,7 +6,7 @@ import { logger } from "../logger.js";
 import { plaidErrorCode } from "../plaid-client.js";
 import { signHmac } from "../crypto.js";
 import { parseSignedSession } from "../session.js";
-import { renderLinkPage } from "./page.js";
+import { renderLinkPage, renderOAuthReturnPage } from "./page.js";
 
 interface CallbackBody {
   s?: unknown;
@@ -83,6 +83,17 @@ export function buildLinkRouter(
         institutionHint: session.institutionHint,
       }),
     );
+  });
+
+  // OAuth return: Plaid redirects here after Chase/etc OAuth. Session context
+  // is read from localStorage (saved by the /link/start page). No query params
+  // or server-side session lookup needed here — Plaid requires a clean URI.
+  router.get("/link/oauth-return", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.send(renderOAuthReturnPage());
   });
 
   router.post("/link/callback", async (req: Request, res: Response) => {

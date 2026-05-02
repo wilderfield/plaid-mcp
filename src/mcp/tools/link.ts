@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { ToolContext } from "../context.js";
 import { jsonResult, plaidError, errorResult } from "../format.js";
 import { resolveCountryCodes, resolveProducts } from "../../plaid-client.js";
-import { buildLinkUrl, newSessionId } from "../../session.js";
+import { buildLinkUrl, newSessionId, buildOAuthReturnUrl } from "../../session.js";
 import { logger } from "../../logger.js";
 
 /**
@@ -29,21 +29,32 @@ export function registerLinkTools(server: McpServer, ctx: ToolContext): void {
           .describe(
             "Optional human-readable bank name to display on the link page (e.g. 'Chase'). Does not pre-select the institution in Plaid Link.",
           ),
+        products: z
+          .string()
+          .optional()
+          .describe(
+            "Comma-separated Plaid products to request for this link session (e.g. 'transactions' for checking/savings, 'transactions,liabilities' for credit cards). Overrides the server default.",
+          ),
       },
     },
-    async ({ institution_hint }) => {
+    async ({ institution_hint, products: productsOverride }) => {
       const sessionId = newSessionId();
       const expiresAt =
         Math.floor(Date.now() / 1000) + ctx.cfg.linkSessionTtlSeconds;
       try {
-        const products = resolveProducts(ctx.cfg.plaid.products);
+        const productsArray = productsOverride
+          ? productsOverride.split(',').map((p) => p.trim()).filter(Boolean)
+          : ctx.cfg.plaid.products;
+        const products = resolveProducts(productsArray);
         const countryCodes = resolveCountryCodes(ctx.cfg.plaid.countryCodes);
+        const redirectUri = buildOAuthReturnUrl(ctx.cfg.linkBaseUrl);
         const resp = await ctx.plaid.linkTokenCreate({
           client_name: "BrAIn Plaid MCP",
           language: "en",
           country_codes: countryCodes,
           user: { client_user_id: ctx.cfg.plaid.userId },
           products,
+          redirect_uri: redirectUri,
         });
         const linkToken = resp.data.link_token;
         ctx.store.createLinkSession({

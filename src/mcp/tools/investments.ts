@@ -98,7 +98,12 @@ export function registerInvestmentTools(
           // or NO_INVESTMENT_ACCOUNTS — skip those rather than failing.
           const code = (err as { response?: { data?: { error_code?: string } } })
             ?.response?.data?.error_code;
-          if (code === "NO_INVESTMENT_ACCOUNTS" || code === "PRODUCT_NOT_READY") {
+          if (
+            code === "NO_INVESTMENT_ACCOUNTS" ||
+            code === "PRODUCT_NOT_READY" ||
+            code === "ADDITIONAL_CONSENT_REQUIRED" ||
+            code === "ITEM_LOGIN_REQUIRED"
+          ) {
             continue;
           }
           return plaidError("get_investment_holdings", err, {
@@ -189,7 +194,9 @@ export function registerInvestmentTools(
             )?.response?.data?.error_code;
             if (
               code === "NO_INVESTMENT_ACCOUNTS" ||
-              code === "PRODUCT_NOT_READY"
+              code === "PRODUCT_NOT_READY" ||
+              code === "ADDITIONAL_CONSENT_REQUIRED" ||
+              code === "ITEM_LOGIN_REQUIRED"
             ) {
               break;
             }

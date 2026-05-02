@@ -38,6 +38,14 @@ export function buildLinkUrl(
   return url.toString();
 }
 
+/** OAuth redirect_uri for institutions that require OAuth (e.g. Chase in production).
+ *  Plaid rejects redirect_uri values with query parameters, so this is a fixed path.
+ *  Session context is passed to the return page via browser localStorage.
+ */
+export function buildOAuthReturnUrl(baseUrl: string): string {
+  return `${baseUrl}/link/oauth-return`;
+}
+
 export function parseSignedSession(
   query: Record<string, unknown>,
   secret: Buffer,
