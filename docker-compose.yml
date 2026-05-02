@@ -1,0 +1,19 @@
+services:
+  plaid-mcp:
+    build: .
+    image: plaid-mcp:latest
+    container_name: plaid-mcp
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${PORT:-3333}:3333"
+    volumes:
+      # Persistent state. In a nanoclaw deployment this is replaced with the
+      # cluster-managed volume; for local dev the bind-mount is fine.
+      - ./data:/data
+    healthcheck:
+      test: ["CMD", "node", "healthcheck.mjs"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
